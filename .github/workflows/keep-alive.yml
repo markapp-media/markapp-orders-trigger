@@ -1,0 +1,44 @@
+name: Keep alive
+
+on:
+  schedule:
+    # Backup if the watcher chain is down. Independent of the Trigger concurrency group.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Commit last_alive.txt when it is 7 or more days old
+        run: |
+          last="$(cat last_alive.txt 2>/dev/null || true)"
+          today="$(date -u +%F)"
+          if [ "$last" = "$today" ]; then
+            echo "keep-alive already recorded for today"
+            exit 0
+          fi
+          if [ -n "$last" ]; then
+            last_s="$(date -u -d "$last" +%s 2>/dev/null || echo 0)"
+            now_s="$(date -u +%s)"
+            if [ "$last_s" -gt 0 ] && [ $(( (now_s - last_s) / 86400 )) -lt 7 ]; then
+              echo "keep-alive is newer than 7 days"
+              exit 0
+            fi
+          fi
+          echo "$today" > last_alive.txt
+          git config user.name "markapp-orders-bot"
+          git config user.email "adtech@markappmedia.site"
+          git add last_alive.txt
+          git commit -m "keep-alive"
+          git pull --rebase -q
+          git push

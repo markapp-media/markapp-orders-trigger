@@ -1,13 +1,14 @@
-"""Early warnings for markapp-media/ads-txt-monitor, run by the watcher every GUARD_EVERY (Sotiris 4 Nov 2026: "fix
-this and similar issues in advance"). Stateless: each check looks at a time window, so a restart repeats nothing.
+"""Early warnings for the ads-txt monitor repo, run by the watcher every GUARD_EVERY.
+Stateless: each check looks at a time window, so a restart repeats nothing.
 
-1. Unanswered tags: a tag of the adstxt-crawler bot in #adstxt-crawler with no bot answer in its thread after
+1. Unanswered tags: a tag of the crawler bot in its Slack channel with no bot answer in its thread after
    WAKE_AFTER wakes the bot again; after DM_AFTER the owner gets one DM with the link.
 2. Missed schedules: GitHub starts scheduled workflows hours late or not at all. A job that has not started by
-   its deadline is started here (the daily crawl, the Wednesday sellers.json read, the weekend CTV / store jobs).
-3. Failed runs: any ads-txt-monitor run that failed reaches the owner as one DM with the run links.
+   its deadline is started here (the Wednesday sellers.json read, the weekend CTV / store jobs).
+3. Failed runs: any ads-txt monitor run that failed reaches the owner as one DM with the run links.
 
 Public repo: logs say only "ok" or an error type; Slack text goes to the owner's DM only.
+Runtime identifiers come from WATCH_CONFIG.
 """
 import calendar
 import datetime as dt
@@ -17,9 +18,8 @@ import time
 import urllib.parse
 import urllib.request
 
-REPO = "markapp-media/ads-txt-monitor"
-CHANNEL, BOT = "C0C6PSH3WVB", "U0C6ZR34WJ0"
-OWNER = "U0927E76VLP"
+import config
+
 GUARD_EVERY = 5 * 60
 WAKE_AFTER, DM_AFTER, GIVE_UP = 5 * 60, 15 * 60, 6 * 3600
 # workflow file, weekday (0 = Monday, None = daily), deadline UTC "HH:MM": started here when no run began in the
@@ -51,34 +51,37 @@ def _ts(s):
 
 
 def dm(slack, text):
-    return _req("https://slack.com/api/chat.postMessage", slack, {"channel": OWNER, "text": text}, "POST")
+    return _req("https://slack.com/api/chat.postMessage", slack, {"channel": config.get().owner, "text": text}, "POST")
 
 
 def dispatch(gh, workflow):
-    _req(f"https://api.github.com/repos/{REPO}/actions/workflows/{workflow}/dispatches", gh, {"ref": "main"}, "POST")
+    repo = config.get().adstxt_repo
+    _req(f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches", gh, {"ref": "main"}, "POST")
 
 
 # ------------------------------------------------------------------ 1. unanswered tags
-ALIASES = ("U0C6ENRTSAK",)   # look-alike 'adstxtcrawler' app people tag by mistake
 ORDER_WORD = re.compile(r"(?i)^\W*(find|scan|crawl|fill|lookup)\b")
 
 
 def for_bot(text):
     text = text or ""
-    if any(f"<@{u}" in text for u in (BOT, *ALIASES)):
+    cfg = config.get()
+    if any(f"<@{u}" in text for u in (cfg.adstxt_bot, *cfg.adstxt_aliases)):
         return True
     return "<@" not in text and bool(ORDER_WORD.match(text))
+
 
 def unanswered(slack, now=None):
     """[(age seconds, message ts, thread ts)] tags of the bot with no bot message after them in their thread."""
     now = now or time.time()
-    hist = _slack("conversations.history", slack, channel=CHANNEL, oldest=f"{now - 2 * 86400:.0f}", limit=200)
+    cfg = config.get()
+    hist = _slack("conversations.history", slack, channel=cfg.adstxt_channel, oldest=f"{now - 2 * 86400:.0f}", limit=200)
     if not hist.get("ok"):
         return []
     threads = {}
     for m in hist.get("messages", []):
         if m.get("reply_count") and now - float(m.get("latest_reply", 0)) < GIVE_UP + 86400:
-            r = _slack("conversations.replies", slack, channel=CHANNEL, ts=m["ts"], limit=200)
+            r = _slack("conversations.replies", slack, channel=cfg.adstxt_channel, ts=m["ts"], limit=200)
             threads[m["ts"]] = r.get("messages", []) if r.get("ok") else [m]
         else:
             threads[m["ts"]] = [m]
@@ -88,7 +91,7 @@ def unanswered(slack, now=None):
             age = now - float(m["ts"])
             if m.get("bot_id") or not for_bot(m.get("text")) or not WAKE_AFTER <= age < GIVE_UP:
                 continue
-            if not any(x.get("user") == BOT and float(x["ts"]) > float(m["ts"]) for x in msgs):
+            if not any(x.get("user") == cfg.adstxt_bot and float(x["ts"]) > float(m["ts"]) for x in msgs):
                 out.append((age, m["ts"], parent))
     return out
 
@@ -97,11 +100,12 @@ def guard_tags(slack, gh, wake):
     late = unanswered(slack)
     if any(age < DM_AFTER for age, _, _ in late):
         wake()
+    cfg = config.get()
     for age, ts, parent in late:
         if DM_AFTER <= age < DM_AFTER + GUARD_EVERY:   # one DM per request: the round whose window holds 15 min
-            link = _slack("chat.getPermalink", slack, channel=CHANNEL, message_ts=ts).get("permalink", "")
-            dm(slack, f":warning: *#adstxt-crawler*: a request to the bot is unanswered after 15 min "
-                      f"(woken twice). {link}\nCheck the ads-txt-monitor Actions runs: https://github.com/{REPO}/actions")
+            link = _slack("chat.getPermalink", slack, channel=cfg.adstxt_channel, message_ts=ts).get("permalink", "")
+            dm(slack, ":warning: a request to the ads-txt crawler bot is unanswered after 15 min "
+                      f"(woken twice). {link}\nCheck the Actions runs: https://github.com/{cfg.adstxt_repo}/actions")
     return len(late)
 
 
@@ -127,8 +131,10 @@ def missed(runs_for, now=None):
 
 
 def guard_schedules(gh):
+    repo = config.get().adstxt_repo
+
     def runs_for(wf):
-        return _req(f"https://api.github.com/repos/{REPO}/actions/workflows/{wf}/runs?per_page=5", gh).get(
+        return _req(f"https://api.github.com/repos/{repo}/actions/workflows/{wf}/runs?per_page=5", gh).get(
             "workflow_runs", [])
     started = missed(runs_for)
     for wf in started:
@@ -138,7 +144,8 @@ def guard_schedules(gh):
 
 # ------------------------------------------------------------------ 3. failed runs
 def failures(gh, cut):
-    runs = _req(f"https://api.github.com/repos/{REPO}/actions/runs?status=failure&per_page=20", gh).get(
+    repo = config.get().adstxt_repo
+    runs = _req(f"https://api.github.com/repos/{repo}/actions/runs?status=failure&per_page=20", gh).get(
         "workflow_runs", [])
     return [r for r in runs if _ts(r["updated_at"]) > cut]
 
@@ -146,7 +153,7 @@ def failures(gh, cut):
 def guard_failures(slack, gh, cut):
     bad = failures(gh, cut)
     if bad:
-        dm(slack, ":x: *ads-txt-monitor*: " + ("a job failed" if len(bad) == 1 else f"{len(bad)} jobs failed") + "\n"
+        dm(slack, ":x: *ads-txt monitor*: " + ("a job failed" if len(bad) == 1 else f"{len(bad)} jobs failed") + "\n"
            + "\n".join(f"• <{r['html_url']}|{r['name']} #{r['run_number']}> ({r['event']})" for r in bad[:6]))
     return len(bad)
 

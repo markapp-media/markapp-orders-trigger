@@ -1,6 +1,7 @@
 import calendar
 import time
 
+import config
 import guards
 
 
@@ -23,22 +24,30 @@ def test_weekly_jobs_only_on_their_day():
     assert "store-sweep.yml" in guards.missed(none, t("2026-11-08 10:00"))         # Sunday
 
 
+def test_missed_when_a_run_already_started():
+    now = t("2026-11-03 23:40")
+    recent = [run_at("2026-11-03 22:00")]
+    assert "ssp-db.yml" not in guards.missed(lambda wf: recent, now)
+
+
 def test_unanswered_tags(monkeypatch):
     now = t("2026-11-04 12:00")
-    tag = f"<@{guards.BOT}>"
+    bot = config.get().adstxt_bot
+    tag = f"<@{bot}>"
     hist = {"ok": True, "messages": [
         {"ts": str(now - 600), "user": "U1", "text": f"{tag} find a.com, 1"},                       # no answer
         {"ts": str(now - 900), "user": "U1", "text": f"{tag} find b.com, 2", "reply_count": 1,
          "latest_reply": str(now - 800)},                                                           # answered
         {"ts": str(now - 60), "user": "U1", "text": f"{tag} find c.com, 3"},                        # too fresh
     ]}
-    replies = {"ok": True, "messages": [hist["messages"][1], {"ts": str(now - 800), "user": guards.BOT, "text": "ok"}]}
+    replies = {"ok": True, "messages": [hist["messages"][1], {"ts": str(now - 800), "user": bot, "text": "ok"}]}
     monkeypatch.setattr(guards, "_slack", lambda m, s, **p: hist if m == "conversations.history" else replies)
     late = guards.unanswered("x", now)
     assert [round(a) for a, _, _ in late] == [600]
 
 
 def test_order_words_and_alias_tags_count():
-    assert guards.for_bot("<@U0C6ENRTSAK> find\na.com, 1, RESELLER")
-    assert guards.for_bot("find\nmarkappmedia.site, C-1035, RESELLER")
-    assert not guards.for_bot("den ton ekanes tag") and not guards.for_bot("<@U0927CST3V5> find it")
+    alias = config.get().adstxt_aliases[0]
+    assert guards.for_bot(f"<@{alias}> find\na.com, 1, RESELLER")
+    assert guards.for_bot("find\nexample.com, C-1035, RESELLER")
+    assert not guards.for_bot("den ton ekanes tag") and not guards.for_bot("<@UOTHER0001> find it")
