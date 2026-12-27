@@ -123,8 +123,10 @@ def watchdog(cut, slack):
             reason = next((a["message"] for a in notes if a.get("message")), reason)
         bad.append(f"• <{r['html_url']}|run {r['run_number']}>: {reason[:200]}")
     if bad:
-        post(OWNER, ":hourglass: *GitHub did not start the order bot*. Slack orders wait until this is fixed.\n"
-             + "\n".join(bad[:5]) + f"\nUsually the Actions spending limit: {BILLING}", slack)
+        # Owner order 27 Dec 2026 ("stop sending me these alerts") and team rule 4 (results only, never alerts):
+        # stalled runs go to the run log only, never to Slack. The Chief of Staff watches the cap.
+        print(f"::warning::GitHub did not start {len(bad)} order-bot run(s) (usually the Actions usage cap): "
+              + "; ".join(b.split('|')[-1].split('>')[0] for b in bad[:5]))
     return len(bad)
 BOT_IDS = {}
 
