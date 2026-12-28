@@ -4,7 +4,7 @@ this and similar issues in advance"). Stateless: each check looks at a time wind
 1. Unanswered tags: a tag of the adstxt-crawler bot in #adstxt-crawler with no bot answer in its thread after
    WAKE_AFTER wakes the bot again; after DM_AFTER the owner gets one DM with the link.
 2. Missed schedules: GitHub starts scheduled workflows hours late or not at all. A job that has not started by
-   its deadline is started here (the daily crawl, the Wednesday sellers.json read, the weekend CTV / store jobs).
+   its deadline is started here (the weekend CTV / store jobs).
 3. Failed runs: any ads-txt-monitor run that failed reaches the owner as one DM with the run links.
 
 Public repo: logs say only "ok" or an error type; Slack text goes to the owner's DM only.
@@ -26,7 +26,7 @@ WAKE_AFTER, DM_AFTER, GIVE_UP = 5 * 60, 15 * 60, 6 * 3600
 # CATCH hours before the deadline and the deadline passed less than LATE hours ago.
 SCHEDULES = [
     # adstxt.yml: no schedule since 13 Nov 2026 (crawl on request only), so nothing to start here
-    ("ssp-db.yml", 1, "23:30"),          # Tuesday 22:30 UTC = Wednesday 00:30 Athens, before the Wednesday post
+    # ssp-db.yml: not started here since 28 Dec 2026; ads-txt-monitor keeps its own weekly schedule
     ("ctv-stores.yml", 5, "08:45"),      # Saturday 08:00 UTC
     ("store-sweep.yml", 6, "09:45"),     # Sunday 09:00 UTC
 ]

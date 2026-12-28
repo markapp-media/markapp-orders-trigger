@@ -16,11 +16,18 @@ def test_the_crawl_is_never_started_by_the_guard():   # on request only since 13
     assert "adstxt.yml" not in guards.missed(lambda wf: [], t("2026-11-04 03:31"))
 
 
+def test_ssp_db_is_never_started_by_the_guard():   # not force-started here since 28 Dec 2026
+    none = lambda wf: []   # noqa: E731
+    assert "ssp-db.yml" not in guards.missed(none, t("2026-11-03 23:40"))          # Tuesday night
+    assert "ssp-db.yml" not in guards.missed(none, t("2026-11-04 23:40"))          # Wednesday night
+
+
 def test_weekly_jobs_only_on_their_day():
     none = lambda wf: []   # noqa: E731
-    assert "ssp-db.yml" in guards.missed(none, t("2026-11-03 23:40"))              # Tuesday night
-    assert "ssp-db.yml" not in guards.missed(none, t("2026-11-04 23:40"))          # Wednesday night
+    assert "ctv-stores.yml" in guards.missed(none, t("2026-11-07 09:00"))          # Saturday
+    assert "ctv-stores.yml" not in guards.missed(none, t("2026-11-08 09:00"))      # Sunday
     assert "store-sweep.yml" in guards.missed(none, t("2026-11-08 10:00"))         # Sunday
+    assert "store-sweep.yml" not in guards.missed(none, t("2026-11-07 10:00"))     # Saturday
 
 
 def test_unanswered_tags(monkeypatch):
